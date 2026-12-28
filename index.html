@@ -319,8 +319,13 @@ paths.on("mousemove", (ev, f) => {
   tip.textContent = rows.join("\n");
   const box = wrap.getBoundingClientRect();
   tip.style.display = "block";
-  tip.style.left = Math.min(ev.clientX - box.left + 14, box.width - 380) + "px";
-  tip.style.top = Math.max(0, ev.clientY - box.top + 14) + "px";
+  // Place the tooltip right/below the cursor, flipping left/above when it would leave the visible window, then clamp.
+  const w = tip.offsetWidth, h = tip.offsetHeight, x = ev.clientX - box.left, y = ev.clientY - box.top;
+  const maxW = Math.min(box.width, window.innerWidth - box.left), maxH = Math.min(box.height, window.innerHeight - box.top);
+  let left = x + 14 + w > maxW ? x - 14 - w : x + 14;
+  let top = y + 14 + h > maxH ? y - 14 - h : y + 14;
+  tip.style.left = Math.max(0, Math.min(left, maxW - w)) + "px";
+  tip.style.top = Math.max(0, Math.min(top, maxH - h)) + "px";
 }).on("mouseleave", () => { tip.style.display = "none"; });
 
 document.getElementById("foot").textContent =
