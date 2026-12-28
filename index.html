@@ -6,44 +6,54 @@
 <title>US Real Estate Market Map</title>
 <!--
   US Real Estate Market Map
-  Method : draws every US county (outlines in data.js) and colors the ones that pass your filters. Mode = Sales or Rent,
-           Source = Zillow or the Census ACS. Counties are matched when their value is at or below the maximum you set AND
-           their count is at least the minimum you set. Everything is computed in the browser from data.js.
+  Method : draws every US county (outlines in data.js) and colors the ones that pass your filters.
+           What   = Sales price, Rent per month, or estimated Cap rate.
+           Source = Zillow, Census ACS, or HUD Fair Market Rent (rent and cap rate only). In cap rate mode the source picks the pair
+                    of numbers used: Zillow value + Zillow rent, ACS value + ACS rent, or Zillow value + HUD rent.
+           Level filter = the value at or below your maximum (price, rent) or at or above your minimum (cap rate).
+           Trend filter = optional: the 1-year or 5-year % change of the same measure must fall between two numbers.
+           Cap rate estimate = (1 - operating costs) x 12 x monthly rent / value - property tax rate, where the property tax rate is
+           the county's ACS median real estate tax divided by its ACS median home value. Because the tax rate is held constant, the
+           % change in the cap rate comes only from rent and value moving.
   Inputs : lib/d3.min.js, lib/topojson-client.min.js and data.js (made by "Build Map Files.py" from the Data folder).
-  Output : an interactive map, a count of matching counties, and a list of the cheapest matches.
+  Output : an interactive map, a count of matching counties, and a list of the best matches.
   Packages: d3 7.9.0, topojson-client 3.1.0 (both saved in lib/, so the page works offline from a double-click).
 -->
 <style>
   :root { --bg:#f6f7f9; --panel:#ffffff; --ink:#1d2330; --muted:#5d6678; --line:#d8dce4; --accent:#1f7a4c; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  header { padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  body { display:flex; flex-direction:column; }
+  header { padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex:0 0 auto; }
   h1 { margin:0 0 8px; font-size:18px; }
-  .controls { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:flex-end; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 20px; align-items:flex-end; }
   fieldset { border:1px solid var(--line); border-radius:6px; padding:4px 10px 6px; margin:0; }
   legend { font-size:12px; color:var(--muted); padding:0 4px; }
-  fieldset label { margin-right:10px; cursor:pointer; }
-  .slider { display:flex; flex-direction:column; min-width:260px; }
+  fieldset label { margin-right:10px; cursor:pointer; white-space:nowrap; }
+  .slider { display:flex; flex-direction:column; min-width:240px; }
   .slider span.name { font-size:12px; color:var(--muted); }
   .slider input[type=range] { width:100%; }
   .slider output { font-weight:600; }
-  input[type=number] { width:110px; padding:3px 6px; border:1px solid var(--line); border-radius:4px; }
+  input[type=number] { width:84px; padding:3px 6px; border:1px solid var(--line); border-radius:4px; }
+  .slider input[type=number] { width:110px; }
+  select { padding:3px 6px; border:1px solid var(--line); border-radius:4px; }
+  #trendRange { margin-left:6px; }
   #note { flex-basis:100%; color:var(--muted); font-size:12px; margin-top:2px; }
-  main { display:flex; height:calc(100% - 132px); min-height:420px; }
+  main { display:flex; flex:1 1 auto; min-height:420px; }
   #mapwrap { position:relative; flex:1 1 auto; min-width:0; }
   #map { width:100%; height:100%; display:block; background:#eef1f5; }
   .county { stroke:none; }
   .county:hover { stroke:#111; stroke-width:1.2px; }
   .state-lines { fill:none; stroke:#fff; stroke-width:0.7px; pointer-events:none; }
-  #tip { position:absolute; pointer-events:none; display:none; max-width:330px; padding:8px 10px; background:rgba(20,26,38,.94); color:#fff; border-radius:6px; font-size:12px; white-space:pre-line; z-index:5; }
-  aside { flex:0 0 320px; background:var(--panel); border-left:1px solid var(--line); padding:12px 14px; overflow:auto; }
+  #tip { position:absolute; pointer-events:none; display:none; max-width:360px; padding:8px 10px; background:rgba(20,26,38,.94); color:#fff; border-radius:6px; font-size:12px; white-space:pre-line; z-index:5; }
+  aside { flex:0 0 330px; background:var(--panel); border-left:1px solid var(--line); padding:12px 14px; overflow:auto; }
   aside h2 { margin:0 0 4px; font-size:15px; }
   #summary { color:var(--muted); font-size:12px; margin-bottom:8px; }
   ol { margin:0; padding-left:22px; }
   ol li { margin-bottom:4px; }
   ol li small { color:var(--muted); display:block; }
-  footer { padding:6px 16px; font-size:11px; color:var(--muted); }
-  @media (max-width: 900px) { main { flex-direction:column; height:auto; } #mapwrap { height:60vh; } aside { flex:0 0 auto; border-left:none; border-top:1px solid var(--line); } }
+  footer { padding:6px 16px; font-size:11px; color:var(--muted); flex:0 0 auto; }
+  @media (max-width: 900px) { main { flex-direction:column; } #mapwrap { height:60vh; } aside { flex:0 0 auto; border-left:none; border-top:1px solid var(--line); } }
 </style>
 </head>
 <body>
@@ -53,6 +63,7 @@
     <fieldset id="modeSet"><legend>What</legend>
       <label><input type="radio" name="mode" value="sales" checked> Sales price</label>
       <label><input type="radio" name="mode" value="rent"> Rent per month</label>
+      <label><input type="radio" name="mode" value="cap"> Cap rate</label>
     </fieldset>
     <fieldset id="sourceSet"><legend>Source</legend>
       <label><input type="radio" name="source" value="zillow" checked> Zillow</label>
@@ -63,14 +74,23 @@
       <select id="bedrooms"><option value="0">Studio</option><option value="1">1 bedroom</option><option value="2" selected>2 bedrooms</option><option value="3">3 bedrooms</option><option value="4">4 bedrooms</option></select></div>
     <div class="slider"><span class="name" id="maxName">Maximum</span>
       <input type="range" id="maxRange"><output id="maxOut"></output></div>
+    <div class="slider" id="expBox" style="display:none"><span class="name">Operating costs besides property tax (% of rent)</span>
+      <input type="range" id="expRange" min="0" max="60" step="1" value="30"><output id="expOut"></output></div>
     <div class="slider" id="countBox"><span class="name" id="countName">Minimum count</span>
       <input type="number" id="minCount" min="0" value="0"></div>
+    <fieldset id="trendSet"><legend>Trend</legend>
+      <label><input type="radio" name="trend" value="off" checked> Off</label>
+      <label><input type="radio" name="trend" value="1"> 1-year change</label>
+      <label><input type="radio" name="trend" value="5"> 5-year change</label>
+      <span id="trendRange" style="display:none">between <input type="number" id="trendMin" value="-100" step="1"> % and <input type="number" id="trendMax" value="1000" step="1"> %
+        <label><input type="checkbox" id="colorTrend"> color by trend</label></span>
+    </fieldset>
     <div id="note"></div>
   </div>
 </header>
 <main>
   <div id="mapwrap"><svg id="map" viewBox="0 0 975 610" preserveAspectRatio="xMidYMid meet"></svg><div id="tip"></div></div>
-  <aside><h2 id="listTitle">Cheapest matches</h2><div id="summary"></div><ol id="list"></ol></aside>
+  <aside><h2 id="listTitle">Best matches</h2><div id="summary"></div><ol id="list"></ol></aside>
 </main>
 <footer id="foot"></footer>
 <script src="lib/d3.min.js"></script>
@@ -82,32 +102,66 @@ console.log("[DEBUG] map page start");
 const META = window.HOUSING.meta, C = window.HOUSING.counties, TOPO = window.COUNTIES_TOPO;
 const money = v => "$" + d3.format(",.0f")(v);
 const num = v => d3.format(",.0f")(v);
+const pctText = v => (v == null ? "n/a" : (v >= 0 ? "+" : "") + d3.format(".1f")(v) + "%");
+const BED_LABELS = ["studio", "1-bedroom", "2-bedroom", "3-bedroom", "4-bedroom"];
+const SOURCE_NAMES = { zillow: "Zillow", acs: "ACS", hud: "HUD" };
+const state = { mode: "sales", source: "zillow", level: 120000, minCount: 0, bedrooms: 2, expenses: 30, trend: "off", trendMin: -100, trendMax: 1000, colorTrend: false };
 
-function edgeAtOrBelow(edges, max) { let e = null; for (const x of edges) { if (x <= max) e = x; else break; } return e; }
 function countUnder(cum, edges, max) {
   if (!cum) return null;
   let idx = -1;
   for (let i = 0; i < edges.length; i++) { if (edges[i] <= max) idx = i; else break; }
   return idx < 0 ? 0 : cum[idx];
 }
+function edgeAtOrBelow(edges, max) { let e = null; for (const x of edges) { if (x <= max) e = x; else break; } return e; }
+const at = (arr, i) => (arr && arr[i] != null ? arr[i] : null);
 
-const CFG = {
-  "sales:zillow": { title: "Typical home value (Zillow)", value: c => c.zhvi, range: [20000, 1000000, 5000], def: 120000, fmt: money,
-    count: { name: "Minimum homes for sale right now (Zillow inventory)", get: c => c.zillow_homes_for_sale } },
-  "sales:acs": { title: "Median home value (Census ACS)", value: c => c.acs_median_home_value, range: [20000, 1000000, 5000], def: 120000, fmt: money,
-    count: { name: "Minimum owner-occupied homes valued under your price (ACS)", get: (c, max) => countUnder(c.owner_homes_under, META.value_edges, max) } },
-  "rent:zillow": { title: "Typical rent per month (Zillow)", value: c => c.zori, range: [300, 3500, 25], def: 900, fmt: money, count: null },
-  "rent:acs": { title: "Median gross rent per month (Census ACS)", value: c => c.acs_median_gross_rent, range: [300, 3500, 25], def: 900, fmt: money,
-    count: { name: "Minimum rental units under your rent (ACS)", get: (c, max) => countUnder(c.renter_units_under, META.rent_edges, max) } },
-  "rent:hud": { title: "HUD Fair Market Rent per month", value: c => (c.hud_fmr ? c.hud_fmr[state.bedrooms] : null), range: [300, 3500, 25], def: 900, fmt: money, count: null },
-};
-const BED_LABELS = ["studio", "1-bedroom", "2-bedroom", "3-bedroom", "4-bedroom"];
-const SOURCE_NAMES = { zillow: "Zillow", acs: "ACS", hud: "HUD" };
-const state = { mode: "sales", source: "zillow", max: 120000, minCount: 0, bedrooms: 2 };
-const cfg = () => CFG[state.mode + ":" + state.source];
+// Each source supplies a value series and a rent series of [now, 1 year earlier, 5 years earlier] (null where unknown).
+function series(c) {
+  if (state.source === "acs") return { price: c.acs_value_hist, rent: c.acs_rent_hist };
+  if (state.source === "hud") {
+    const b = state.bedrooms;
+    return { price: c.zhvi_hist, rent: c.hud_fmr ? [c.hud_fmr[b], at(c.hud_fmr_1y, b), at(c.hud_fmr_5y, b)] : null };
+  }
+  return { price: c.zhvi_hist, rent: c.zori_hist };
+}
+function taxRate(c) { return c.acs_median_taxes != null && c.acs_median_home_value > 0 ? c.acs_median_taxes / c.acs_median_home_value : null; }
+// The measure the map is about, at history point i (0 = now, 1 = 1 year earlier, 2 = 5 years earlier).
+function measureAt(c, s, i) {
+  if (state.mode === "sales") return at(s.price, i);
+  if (state.mode === "rent") return at(s.rent, i);
+  const p = at(s.price, i), r = at(s.rent, i), tau = taxRate(c);
+  if (p == null || r == null || p <= 0 || tau == null) return null;
+  return ((1 - state.expenses / 100) * 12 * r / p - tau) * 100;
+}
+function changeOf(c, s, i) {
+  const now = measureAt(c, s, 0), then = measureAt(c, s, i);
+  if (now == null || then == null) return null;
+  if (state.mode === "cap" ? then < 0.5 : then <= 0) return null;   // a near-zero starting cap rate would give a meaningless % change
+  return (now / then - 1) * 100;
+}
+const trendIndex = () => (state.trend === "off" ? null : state.trend === "1" ? 1 : 2);
+const passLevel = v => (state.mode === "cap" ? v >= state.level : v <= state.level);
+
+function countCfg() {
+  if (state.mode === "sales" && state.source === "zillow") return { name: "Minimum homes for sale right now (Zillow inventory)", get: c => c.zillow_homes_for_sale };
+  if (state.mode === "sales" && state.source === "acs") return { name: "Minimum owner-occupied homes valued under your price (ACS)", get: (c, max) => countUnder(c.owner_homes_under, META.value_edges, max) };
+  if (state.mode === "rent" && state.source === "acs") return { name: "Minimum rental units under your rent (ACS)", get: (c, max) => countUnder(c.renter_units_under, META.rent_edges, max) };
+  return null;
+}
+function capSourceLabel() {
+  return { zillow: "Zillow value and Zillow rent", acs: "ACS value and ACS rent", hud: `Zillow value and HUD ${BED_LABELS[state.bedrooms]} rent` }[state.source];
+}
+function levelCfg() {
+  if (state.mode === "sales") return { range: [20000, 1000000, 5000], def: 120000, name: "Maximum " + (state.source === "acs" ? "median home value (Census ACS)" : "typical home value (Zillow)") };
+  if (state.mode === "rent") return { range: [300, 3500, 25], def: 900, name: "Maximum " + { zillow: "typical rent per month (Zillow)", acs: "median gross rent per month (Census ACS)", hud: `HUD Fair Market Rent per month (${BED_LABELS[state.bedrooms]})` }[state.source] };
+  return { range: [0, 15, 0.25], def: 6, name: `Minimum estimated cap rate (${capSourceLabel()})` };
+}
+const fmtLevel = v => (state.mode === "cap" ? d3.format(".2f")(v) + "%" : money(v));
 
 const svg = d3.select("#map");
 const features = topojson.feature(TOPO, TOPO.objects.counties).features.map(f => { f.geoid = String(f.id).padStart(5, "0"); return f; });
+const DRAWN = new Set(features.map(f => f.geoid));   // only counties that have an outline on this map are counted
 const root = svg.append("g");
 const path = d3.geoPath();
 const paths = root.append("g").selectAll("path").data(features).join("path").attr("class", "county").attr("d", path);
@@ -116,122 +170,167 @@ svg.call(d3.zoom().scaleExtent([1, 12]).on("zoom", e => root.attr("transform", e
 
 function label(c) { return c.name + (c.state_name ? ", " + c.state_name : c.state ? ", " + c.state : ""); }
 
-const DRAWN = new Set(features.map(f => f.geoid));   // only counties that have an outline on this map are counted
-
 function evaluate() {
-  const k = cfg(), result = { matches: [], out: 0, nodata: 0, status: new Map() };
+  const cc = countCfg(), ti = trendIndex();
+  const result = { matches: [], out: 0, nodata: 0, status: new Map(), byGeoid: new Map() };
   for (const [geoid, c] of Object.entries(C)) {
     if (!DRAWN.has(geoid)) continue;
-    let v = k.value(c);
-    if (v != null && v < 0) v = null;   // safety net: a negative price or rent is never real data
-    let s = "nodata";
+    const s = series(c);
+    const v = measureAt(c, s, 0);
+    let st = "nodata", ch = null;
     if (v != null) {
-      s = v <= state.max ? "match" : "out";
-      if (s === "match" && k.count && state.minCount > 0) {
-        const n = k.count.get(c, state.max);
-        if (n == null || n < state.minCount) s = "out";
+      st = passLevel(v) ? "match" : "out";
+      if (st === "match" && cc && state.minCount > 0) {
+        const n = cc.get(c, state.level);
+        if (n == null || n < state.minCount) st = "out";
+      }
+      if (st === "match" && ti != null) {
+        ch = changeOf(c, s, ti);
+        if (ch == null) st = "nodata";
+        else if (ch < state.trendMin || ch > state.trendMax) st = "out";
       }
     }
-    result.status.set(geoid, s);
-    if (s === "match") result.matches.push({ geoid, c, v });
-    else if (s === "out") result.out++;
+    result.status.set(geoid, st);
+    if (st === "match") { const m = { geoid, c, v, ch }; result.matches.push(m); result.byGeoid.set(geoid, m); }
+    else if (st === "out") result.out++;
     else result.nodata++;
   }
-  result.matches.sort((a, b) => a.v - b.v);
+  const byTrend = ti != null && state.colorTrend;
+  result.matches.sort(byTrend ? (a, b) => b.ch - a.ch : state.mode === "cap" ? (a, b) => b.v - a.v : (a, b) => a.v - b.v);
   return result;
 }
 
 function render() {
-  const k = cfg(), res = evaluate();
-  const shade = v => d3.interpolateGreens(0.35 + 0.65 * (1 - Math.min(1, v / state.max)));
+  const res = evaluate(), lc = levelCfg(), cc = countCfg(), ti = trendIndex();
+  const byTrend = ti != null && state.colorTrend;
+  const div = d3.scaleDiverging(d3.interpolateBrBG).domain([-(ti === 1 ? 15 : 40), 0, ti === 1 ? 15 : 40]).clamp(true);
+  const shade = v => {
+    const t = state.mode === "cap" ? Math.max(0, Math.min(1, (v - state.level) / 6)) : 1 - Math.min(1, v / state.level);
+    return d3.interpolateGreens(0.35 + 0.65 * t);
+  };
   paths.attr("fill", f => {
-    const s = res.status.get(f.geoid);
-    if (s === "match") return shade(k.value(C[f.geoid]));
-    return s === "out" ? "#d6dae1" : "#f4f5f7";
+    const m = res.byGeoid.get(f.geoid);
+    if (m) return byTrend ? div(m.ch) : shade(m.v);
+    return res.status.get(f.geoid) === "out" ? "#d6dae1" : "#f4f5f7";
   });
-  document.getElementById("maxOut").textContent = k.fmt(state.max);
-  document.getElementById("maxName").textContent = "Maximum " + k.title.toLowerCase() + (state.source === "hud" ? ` (${BED_LABELS[state.bedrooms]})` : "");
+  document.getElementById("maxName").textContent = lc.name;
+  document.getElementById("maxOut").textContent = fmtLevel(state.level);
+  document.getElementById("expOut").textContent = state.expenses + "%";
   const withData = res.matches.length + res.out;
+  const noHist = ti === 1 && state.source === "acs" ? " ACS has no 1-year history (its 5-year releases overlap), so a 1-year trend filter needs Zillow or HUD." : "";
   document.getElementById("summary").textContent =
-    `${res.matches.length} of ${withData} counties with data match. ${res.nodata} counties have no ${SOURCE_NAMES[state.source]} value for this measure.`;
-  document.getElementById("listTitle").textContent = `Cheapest matches (${state.mode === "rent" ? "rent" : "price"})`;
+    `${res.matches.length} of ${withData} counties with data match. ${res.nodata} counties have no ${SOURCE_NAMES[state.source]} value for this measure${ti != null ? " or its history" : ""}.${noHist}`;
+  document.getElementById("listTitle").textContent = byTrend ? "Biggest movers among the matches" : state.mode === "cap" ? "Highest cap rates" : state.mode === "rent" ? "Cheapest rents" : "Cheapest prices";
   const items = d3.select("#list").selectAll("li").data(res.matches.slice(0, 40), d => d.geoid);
   items.exit().remove();
   const entered = items.enter().append("li");
   entered.append("span").attr("class", "t"); entered.append("small");
   const all = entered.merge(items).order();
-  all.select(".t").text(d => `${label(d.c)}: ${k.fmt(d.v)}`);
+  all.select(".t").text(d => `${label(d.c)}: ${fmtLevel(d.v)}`);
   all.select("small").text(d => {
-    if (!k.count) return "";
-    const n = k.count.get(d.c, state.max);
-    return n == null ? "" : `${k.count.name.replace(/^Minimum /, "")}: ${num(n)}`;
+    const parts = [];
+    if (ti != null) parts.push(`${ti === 1 ? "1-year" : "5-year"} change: ${pctText(d.ch)}`);
+    if (cc) { const n = cc.get(d.c, state.level); if (n != null) parts.push(`${cc.name.replace(/^Minimum /, "")}: ${num(n)}`); }
+    return parts.join("; ");
   });
+
   const edges = state.mode === "sales" ? META.value_edges : META.rent_edges;
-  const edge = edgeAtOrBelow(edges, state.max);
-  let note = state.source === "hud"
-    ? `HUD Fair Market Rent, fiscal year ${META.hud_fiscal_year}: the 40th-percentile rent plus utilities that HUD expects a household moving into a standard ${BED_LABELS[state.bedrooms]} unit to pay now. HUD sets one value per metro area or county, so neighboring counties often share a number. No count of units is published, so only the maximum applies.`
-    : state.source === "zillow"
-    ? (state.mode === "sales" ? `Zillow home value index for ${META.zhvi_date}: a modeled, smoothed value for a typical mid-priced home, not an average sale.` : `Zillow observed rent index for ${META.zori_date}: typical asking-and-leasing rent. Zillow publishes no count of rentals, so only the maximum applies.`)
-    : `Census ACS ${META.acs_year} 5-year estimates (survey, covers 2020-2024). Rents are what current tenants pay, which runs below today's asking rents. Counts use the price band edge at or below your maximum: ${edge ? money(edge) : "none"}.`;
+  const edge = edgeAtOrBelow(edges, state.level);
+  let note;
+  if (state.mode === "cap") {
+    note = `Estimated cap rate = (1 - operating costs) x 12 x monthly rent / value - property tax rate, using ${capSourceLabel()}. The property tax rate is the county's Census median real estate tax divided by its median home value. It is an estimate for a typical home, not a quote, and counties without a tax figure are left out.`;
+  } else if (state.source === "hud") {
+    note = `HUD Fair Market Rent, fiscal year ${META.hud_fiscal_year}: the 40th-percentile rent plus utilities that HUD expects a household moving into a standard ${BED_LABELS[state.bedrooms]} unit to pay now. HUD sets one value per metro area or county, so neighboring counties often share a number. No count of units is published, so only the maximum applies.`;
+  } else if (state.source === "zillow") {
+    note = state.mode === "sales" ? `Zillow home value index for ${META.zhvi_date}: a modeled, smoothed value for a typical mid-priced home, not an average sale.` : `Zillow observed rent index for ${META.zori_date}: typical asking-and-leasing rent. Zillow publishes no count of rentals, so only the maximum applies.`;
+  } else {
+    note = `Census ACS ${META.acs_year} 5-year estimates (survey, covers 2020-2024). Rents are what current tenants pay, which runs below today's asking rents. Counts use the price band edge at or below your maximum: ${edge ? money(edge) : "none"}.`;
+  }
+  if (ti != null) note += ` Trend: Zillow compares the latest month with 12 and 60 months earlier, HUD compares fiscal year ${META.hud_fiscal_year} with ${META.hud_fiscal_year_1y} and ${META.hud_fiscal_year_5y}, and ACS compares ${META.acs_year} with ${META.acs_previous_year} (5-year only, so the survey periods are 2020-2024 vs 2015-2019).`;
   document.getElementById("note").textContent = note;
   window.__last = { matches: res.matches.length, out: res.out, nodata: res.nodata };
 }
 
 function syncControls() {
-  document.getElementById("hudLabel").style.display = state.mode === "rent" ? "" : "none";   // HUD publishes rents only, so the option exists only in rent mode
-  if (state.mode !== "rent" && state.source === "hud") {
+  const rentLike = state.mode !== "sales";
+  document.getElementById("hudLabel").style.display = rentLike ? "" : "none";   // HUD publishes rents only, so the option exists only with rent or cap rate
+  if (!rentLike && state.source === "hud") {
     state.source = "zillow";
     document.querySelector("input[name=source][value=zillow]").checked = true;
   }
-  document.getElementById("bedBox").style.display = state.mode === "rent" && state.source === "hud" ? "" : "none";
+  document.getElementById("bedBox").style.display = rentLike && state.source === "hud" ? "" : "none";
+  document.getElementById("expBox").style.display = state.mode === "cap" ? "" : "none";
+  document.getElementById("trendRange").style.display = state.trend === "off" ? "none" : "";
 }
 
 function configure() {
   syncControls();
-  const k = cfg(), r = document.getElementById("maxRange");
-  r.min = k.range[0]; r.max = k.range[1]; r.step = k.range[2];
-  state.max = k.def; r.value = k.def; state.minCount = 0;
+  const lc = levelCfg(), cc = countCfg(), r = document.getElementById("maxRange");
+  r.min = lc.range[0]; r.max = lc.range[1]; r.step = lc.range[2];
+  state.level = lc.def; r.value = lc.def; state.minCount = 0;
   document.getElementById("minCount").value = 0;
-  document.getElementById("countBox").style.display = k.count ? "" : "none";
-  if (k.count) document.getElementById("countName").textContent = k.count.name;
+  document.getElementById("countBox").style.display = cc ? "" : "none";
+  if (cc) document.getElementById("countName").textContent = cc.name;
   render();
 }
 
 let queued = false;
 const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } };
-document.getElementById("maxRange").addEventListener("input", e => { state.max = +e.target.value; schedule(); });
+document.getElementById("maxRange").addEventListener("input", e => { state.level = +e.target.value; schedule(); });
+document.getElementById("expRange").addEventListener("input", e => { state.expenses = +e.target.value; schedule(); });
 document.getElementById("minCount").addEventListener("input", e => { state.minCount = Math.max(0, +e.target.value || 0); schedule(); });
 document.getElementById("bedrooms").addEventListener("change", e => { state.bedrooms = +e.target.value; schedule(); });
+document.getElementById("trendMin").addEventListener("input", e => { state.trendMin = e.target.value === "" ? -1e9 : +e.target.value; schedule(); });
+document.getElementById("trendMax").addEventListener("input", e => { state.trendMax = e.target.value === "" ? 1e9 : +e.target.value; schedule(); });
+document.getElementById("colorTrend").addEventListener("change", e => { state.colorTrend = e.target.checked; schedule(); });
+document.querySelectorAll("input[name=trend]").forEach(el => el.addEventListener("change", e => {
+  state.trend = e.target.value;
+  if (state.trend === "off") { state.colorTrend = false; document.getElementById("colorTrend").checked = false; }
+  syncControls(); schedule();
+}));
 document.querySelectorAll("input[name=mode]").forEach(el => el.addEventListener("change", e => { state.mode = e.target.value; configure(); }));
 document.querySelectorAll("input[name=source]").forEach(el => el.addEventListener("change", e => { state.source = e.target.value; configure(); }));
 
 const tip = document.getElementById("tip"), wrap = document.getElementById("mapwrap");
+function trendLine(arr) {
+  const ch = i => (arr && arr[0] != null && arr[i] != null && arr[i] > 0 ? (arr[0] / arr[i] - 1) * 100 : null);
+  return `1y ${pctText(ch(1))}, 5y ${pctText(ch(2))}`;
+}
 paths.on("mousemove", (ev, f) => {
   const c = C[f.geoid];
   if (!c) { tip.style.display = "none"; return; }
   const rows = [label(c)];
-  const add = (name, v, f2 = money) => { if (v != null) rows.push(`${name}: ${f2(v)}`); };
-  add(`Zillow home value (${c.zhvi_date || "n/a"})`, c.zhvi);
-  add("Zillow median sale price", c.zillow_median_sale_price);
-  add("Zillow homes for sale", c.zillow_homes_for_sale, num);
-  add(`Zillow rent (${c.zori_date || "n/a"})`, c.zori);
-  if (c.hud_fmr) rows.push(`HUD Fair Market Rent FY${META.hud_fiscal_year} (studio/1/2/3/4 BR): ${c.hud_fmr.map(money).join(" / ")}`);
-  add("ACS median home value", c.acs_median_home_value);
-  add("ACS median gross rent", c.acs_median_gross_rent);
-  const under = countUnder(c.owner_homes_under, META.value_edges, state.max), rentUnder = countUnder(c.renter_units_under, META.rent_edges, state.max);
-  if (state.mode === "sales" && under != null) rows.push(`ACS owner homes under ${money(edgeAtOrBelow(META.value_edges, state.max) || 0)}: ${num(under)}`);
-  if (state.mode === "rent" && rentUnder != null) rows.push(`ACS rental units under ${money(edgeAtOrBelow(META.rent_edges, state.max) || 0)}: ${num(rentUnder)}`);
+  if (c.zhvi != null) rows.push(`Zillow home value (${c.zhvi_date}): ${money(c.zhvi)} (${trendLine(c.zhvi_hist)})`);
+  if (c.zillow_median_sale_price != null) rows.push(`Zillow median sale price: ${money(c.zillow_median_sale_price)}`);
+  if (c.zillow_homes_for_sale != null) rows.push(`Zillow homes for sale: ${num(c.zillow_homes_for_sale)}`);
+  if (c.zori != null) rows.push(`Zillow rent (${c.zori_date}): ${money(c.zori)} (${trendLine(c.zori_hist)})`);
+  if (c.hud_fmr) {
+    const b = state.bedrooms;
+    rows.push(`HUD rent FY${META.hud_fiscal_year} (studio/1/2/3/4 BR): ${c.hud_fmr.map(money).join(" / ")}`);
+    rows.push(`HUD ${BED_LABELS[b]} rent change: ${trendLine([c.hud_fmr[b], at(c.hud_fmr_1y, b), at(c.hud_fmr_5y, b)])}`);
+  }
+  if (c.acs_median_home_value != null) rows.push(`ACS median home value: ${money(c.acs_median_home_value)} (5y ${pctText(c.acs_value_hist && c.acs_value_hist[2] ? (c.acs_value_hist[0] / c.acs_value_hist[2] - 1) * 100 : null)})`);
+  if (c.acs_median_gross_rent != null) rows.push(`ACS median gross rent: ${money(c.acs_median_gross_rent)} (5y ${pctText(c.acs_rent_hist && c.acs_rent_hist[2] ? (c.acs_rent_hist[0] / c.acs_rent_hist[2] - 1) * 100 : null)})`);
+  if (c.acs_median_taxes != null) rows.push(`ACS median property tax: ${money(c.acs_median_taxes)} (${d3.format(".2f")(taxRate(c) * 100)}% of median value)`);
+  if (state.mode === "cap") {
+    const s = series(c), now = measureAt(c, s, 0);
+    rows.push(now == null ? "Estimated cap rate: n/a for this source" : `Estimated cap rate (${SOURCE_NAMES[state.source]}): ${d3.format(".2f")(now)}% (1y ${pctText(changeOf(c, s, 1))}, 5y ${pctText(changeOf(c, s, 2))})`);
+  } else {
+    const under = countUnder(c.owner_homes_under, META.value_edges, state.level), rentUnder = countUnder(c.renter_units_under, META.rent_edges, state.level);
+    if (state.mode === "sales" && under != null) rows.push(`ACS owner homes under ${money(edgeAtOrBelow(META.value_edges, state.level) || 0)}: ${num(under)}`);
+    if (state.mode === "rent" && rentUnder != null) rows.push(`ACS rental units under ${money(edgeAtOrBelow(META.rent_edges, state.level) || 0)}: ${num(rentUnder)}`);
+  }
   tip.textContent = rows.join("\n");
   const box = wrap.getBoundingClientRect();
   tip.style.display = "block";
-  tip.style.left = Math.min(ev.clientX - box.left + 14, box.width - 340) + "px";
+  tip.style.left = Math.min(ev.clientX - box.left + 14, box.width - 380) + "px";
   tip.style.top = Math.max(0, ev.clientY - box.top + 14) + "px";
 }).on("mouseleave", () => { tip.style.display = "none"; });
 
 document.getElementById("foot").textContent =
-  "Sources: Zillow Research public data (home value index, rent index) and U.S. Census Bureau American Community Survey " + META.acs_year +
-  " 5-year estimates. Counts cover the 3,142 counties outlined here. Puerto Rico, Connecticut's nine planning regions (ACS) and two Alaska areas have no outline, so Connecticut appears only in Zillow mode, where Zillow still uses its eight old counties.";
-window.__app = { state, evaluate, configure, render, CFG };
+  "Sources: Zillow Research public data (home value index, rent index), U.S. Census Bureau American Community Survey " + META.acs_year +
+  " 5-year estimates, and HUD Fair Market Rents. Counts cover the 3,142 counties outlined here. Puerto Rico, Connecticut's nine planning regions (ACS) and two Alaska areas have no outline, so Connecticut appears only where Zillow or HUD has its eight old counties.";
+window.__app = { state, evaluate, configure, render, series, measureAt, changeOf };
 configure();
 console.log("[DEBUG] map page ready, counties drawn:", features.length);
 </script>
