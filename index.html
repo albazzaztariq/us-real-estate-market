@@ -12,9 +12,10 @@
                     of numbers used: Zillow value + Zillow rent, ACS value + ACS rent, or Zillow value + HUD rent.
            Level filter = the value at or below your maximum (price, rent) or at or above your minimum (cap rate).
            Trend filter = optional: the 1-year or 5-year % change of the same measure must fall between two numbers.
-           Cap rate estimate = (1 - operating costs) x 12 x monthly rent / value - property tax rate, where the property tax rate is
-           the county's ACS median real estate tax divided by its ACS median home value. Because the tax rate is held constant, the
-           % change in the cap rate comes only from rent and value moving.
+           Cap rate = 12 x monthly rent / value - property tax rate, where the property tax rate is the county's ACS median real
+           estate tax divided by its ACS median home value. Only property tax is subtracted: vacancy, management, maintenance and
+           insurance are NOT, so real cap rates are lower. Because the tax rate is held constant, the % change in the cap rate
+           comes only from rent and value moving.
   Inputs : lib/d3.min.js, lib/topojson-client.min.js and data.js (made by "Build Map Files.py" from the Data folder).
   Output : an interactive map, a count of matching counties, and a list of the best matches.
   Packages: d3 7.9.0, topojson-client 3.1.0 (both saved in lib/, so the page works offline from a double-click).
@@ -74,8 +75,6 @@
       <select id="bedrooms"><option value="0">Studio</option><option value="1">1 bedroom</option><option value="2" selected>2 bedrooms</option><option value="3">3 bedrooms</option><option value="4">4 bedrooms</option></select></div>
     <div class="slider"><span class="name" id="maxName">Maximum</span>
       <input type="range" id="maxRange"><output id="maxOut"></output></div>
-    <div class="slider" id="expBox" style="display:none"><span class="name">Operating costs besides property tax (% of rent)</span>
-      <input type="range" id="expRange" min="0" max="60" step="1" value="30"><output id="expOut"></output></div>
     <div class="slider" id="countBox"><span class="name" id="countName">Minimum count</span>
       <input type="number" id="minCount" min="0" value="0"></div>
     <fieldset id="trendSet"><legend>Trend</legend>
@@ -105,7 +104,7 @@ const num = v => d3.format(",.0f")(v);
 const pctText = v => (v == null ? "n/a" : (v >= 0 ? "+" : "") + d3.format(".1f")(v) + "%");
 const BED_LABELS = ["studio", "1-bedroom", "2-bedroom", "3-bedroom", "4-bedroom"];
 const SOURCE_NAMES = { zillow: "Zillow", acs: "ACS", hud: "HUD" };
-const state = { mode: "sales", source: "zillow", level: 120000, minCount: 0, bedrooms: 2, expenses: 30, trend: "off", trendMin: -100, trendMax: 1000, colorTrend: false };
+const state = { mode: "sales", source: "zillow", level: 120000, minCount: 0, bedrooms: 2, trend: "off", trendMin: -100, trendMax: 1000, colorTrend: false };
 
 function countUnder(cum, edges, max) {
   if (!cum) return null;
@@ -132,7 +131,7 @@ function measureAt(c, s, i) {
   if (state.mode === "rent") return at(s.rent, i);
   const p = at(s.price, i), r = at(s.rent, i), tau = taxRate(c);
   if (p == null || r == null || p <= 0 || tau == null) return null;
-  return ((1 - state.expenses / 100) * 12 * r / p - tau) * 100;
+  return (12 * r / p - tau) * 100;
 }
 function changeOf(c, s, i) {
   const now = measureAt(c, s, 0), then = measureAt(c, s, i);
@@ -155,7 +154,7 @@ function capSourceLabel() {
 function levelCfg() {
   if (state.mode === "sales") return { range: [20000, 1000000, 5000], def: 120000, name: "Maximum " + (state.source === "acs" ? "median home value (Census ACS)" : "typical home value (Zillow)") };
   if (state.mode === "rent") return { range: [300, 3500, 25], def: 900, name: "Maximum " + { zillow: "typical rent per month (Zillow)", acs: "median gross rent per month (Census ACS)", hud: `HUD Fair Market Rent per month (${BED_LABELS[state.bedrooms]})` }[state.source] };
-  return { range: [0, 15, 0.25], def: 6, name: `Minimum estimated cap rate (${capSourceLabel()})` };
+  return { range: [0, 20, 0.25], def: 8, name: `Minimum cap rate, rent minus property tax only (${capSourceLabel()})` };
 }
 const fmtLevel = v => (state.mode === "cap" ? d3.format(".2f")(v) + "%" : money(v));
 
@@ -215,7 +214,6 @@ function render() {
   });
   document.getElementById("maxName").textContent = lc.name;
   document.getElementById("maxOut").textContent = fmtLevel(state.level);
-  document.getElementById("expOut").textContent = state.expenses + "%";
   const withData = res.matches.length + res.out;
   const noHist = ti === 1 && state.source === "acs" ? " ACS has no 1-year history (its 5-year releases overlap), so a 1-year trend filter needs Zillow or HUD." : "";
   document.getElementById("summary").textContent =
@@ -238,7 +236,7 @@ function render() {
   const edge = edgeAtOrBelow(edges, state.level);
   let note;
   if (state.mode === "cap") {
-    note = `Estimated cap rate = (1 - operating costs) x 12 x monthly rent / value - property tax rate, using ${capSourceLabel()}. The property tax rate is the county's Census median real estate tax divided by its median home value. It is an estimate for a typical home, not a quote, and counties without a tax figure are left out.`;
+    note = `Cap rate = 12 x monthly rent / value - property tax rate, using ${capSourceLabel()}. It subtracts property tax only: vacancy, management, maintenance and insurance are NOT subtracted, so real cap rates are lower. The property tax rate is the county's Census median real estate tax divided by its median home value. Counties without a tax figure are left out.`;
   } else if (state.source === "hud") {
     note = `HUD Fair Market Rent, fiscal year ${META.hud_fiscal_year}: the 40th-percentile rent plus utilities that HUD expects a household moving into a standard ${BED_LABELS[state.bedrooms]} unit to pay now. HUD sets one value per metro area or county, so neighboring counties often share a number. No count of units is published, so only the maximum applies.`;
   } else if (state.source === "zillow") {
@@ -259,7 +257,6 @@ function syncControls() {
     document.querySelector("input[name=source][value=zillow]").checked = true;
   }
   document.getElementById("bedBox").style.display = rentLike && state.source === "hud" ? "" : "none";
-  document.getElementById("expBox").style.display = state.mode === "cap" ? "" : "none";
   document.getElementById("trendRange").style.display = state.trend === "off" ? "none" : "";
 }
 
@@ -277,7 +274,6 @@ function configure() {
 let queued = false;
 const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } };
 document.getElementById("maxRange").addEventListener("input", e => { state.level = +e.target.value; schedule(); });
-document.getElementById("expRange").addEventListener("input", e => { state.expenses = +e.target.value; schedule(); });
 document.getElementById("minCount").addEventListener("input", e => { state.minCount = Math.max(0, +e.target.value || 0); schedule(); });
 document.getElementById("bedrooms").addEventListener("change", e => { state.bedrooms = +e.target.value; schedule(); });
 document.getElementById("trendMin").addEventListener("input", e => { state.trendMin = e.target.value === "" ? -1e9 : +e.target.value; schedule(); });
@@ -314,7 +310,7 @@ paths.on("mousemove", (ev, f) => {
   if (c.acs_median_taxes != null) rows.push(`ACS median property tax: ${money(c.acs_median_taxes)} (${d3.format(".2f")(taxRate(c) * 100)}% of median value)`);
   if (state.mode === "cap") {
     const s = series(c), now = measureAt(c, s, 0);
-    rows.push(now == null ? "Estimated cap rate: n/a for this source" : `Estimated cap rate (${SOURCE_NAMES[state.source]}): ${d3.format(".2f")(now)}% (1y ${pctText(changeOf(c, s, 1))}, 5y ${pctText(changeOf(c, s, 2))})`);
+    rows.push(now == null ? "Estimated cap rate: n/a for this source" : `Cap rate, rent minus property tax only (${SOURCE_NAMES[state.source]}): ${d3.format(".2f")(now)}% (1y ${pctText(changeOf(c, s, 1))}, 5y ${pctText(changeOf(c, s, 2))})`);
   } else {
     const under = countUnder(c.owner_homes_under, META.value_edges, state.level), rentUnder = countUnder(c.renter_units_under, META.rent_edges, state.level);
     if (state.mode === "sales" && under != null) rows.push(`ACS owner homes under ${money(edgeAtOrBelow(META.value_edges, state.level) || 0)}: ${num(under)}`);

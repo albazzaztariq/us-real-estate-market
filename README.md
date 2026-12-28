@@ -8,10 +8,10 @@ counties that pass are colored.
   for sale now (Zillow) or owner-occupied homes valued under your price (ACS).
 - **Rent per month:** Zillow typical rent, Census ACS median gross rent (what current tenants pay), or HUD Fair Market
   Rent by bedroom count (what a household moving in now should expect to pay).
-- **Cap rate (estimate):** (1 - operating costs) x 12 x monthly rent / value - property tax rate. Operating costs besides
-  property tax are a slider (default 30% of rent). The property tax rate is the county's Census median real estate tax divided by
-  its median home value. The source decides which numbers are paired: Zillow value + Zillow rent, ACS value + ACS rent, or
-  Zillow value + HUD rent for a chosen bedroom count. It is an estimate for a typical home, not a quote.
+- **Cap rate (rent minus property tax only):** 12 x monthly rent / value - property tax rate. Nothing else is subtracted:
+  vacancy, management, maintenance and insurance are not included, so real cap rates are lower. The property tax rate is the
+  county's Census median real estate tax divided by its median home value. The source decides which numbers are paired:
+  Zillow value + Zillow rent, ACS value + ACS rent, or Zillow value + HUD rent for a chosen bedroom count.
 - **Trend:** optionally require the 1-year or 5-year % change of the same measure (price, rent or cap rate) to fall between two
   numbers, and optionally color the map by that change. Zillow compares the latest month with 12 and 60 months earlier; HUD compares
   fiscal year 2027 with 2026 and 2022; ACS compares the 2020-2024 release with the 2015-2019 release (5-year only). The cap rate
@@ -32,8 +32,8 @@ counties that pass are colored.
 - ACS rents are what current tenants pay (older leases, subsidized units) and include utilities, so they run below today's asking
   rents but slightly overstate what a landlord keeps. ACS has no 1-year change.
 - HUD sets one rent per metro area or county, so neighboring counties often share a value.
-- Cap rates need a property tax figure, so counties without one are left out. The estimate ignores vacancy differences, condition
-  and financing.
+- Cap rates need a property tax figure, so counties without one are left out. Cap rates ignore all operating costs other than
+  property tax, plus condition and financing.
 - Puerto Rico, Connecticut's nine ACS planning regions and two Alaska areas have no outline on this map.
 
 Open `index.html`; everything runs in the browser and needs no server.
