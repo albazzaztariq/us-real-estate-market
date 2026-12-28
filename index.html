@@ -57,7 +57,7 @@
     <fieldset id="sourceSet"><legend>Source</legend>
       <label><input type="radio" name="source" value="zillow" checked> Zillow</label>
       <label><input type="radio" name="source" value="acs"> Census ACS</label>
-      <label title="Rent only"><input type="radio" name="source" value="hud" disabled> HUD Fair Market Rent</label>
+      <label id="hudLabel" style="display:none"><input type="radio" name="source" value="hud"> HUD Fair Market Rent</label>
     </fieldset>
     <div class="slider" id="bedBox" style="display:none"><span class="name">Unit size (HUD sets one rent per size)</span>
       <select id="bedrooms"><option value="0">Studio</option><option value="1">1 bedroom</option><option value="2" selected>2 bedrooms</option><option value="3">3 bedrooms</option><option value="4">4 bedrooms</option></select></div>
@@ -178,8 +178,7 @@ function render() {
 }
 
 function syncControls() {
-  const hudRadio = document.querySelector("input[name=source][value=hud]");
-  hudRadio.disabled = state.mode !== "rent";   // HUD publishes rents only
+  document.getElementById("hudLabel").style.display = state.mode === "rent" ? "" : "none";   // HUD publishes rents only, so the option exists only in rent mode
   if (state.mode !== "rent" && state.source === "hud") {
     state.source = "zillow";
     document.querySelector("input[name=source][value=zillow]").checked = true;
